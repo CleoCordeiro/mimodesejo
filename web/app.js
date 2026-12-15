@@ -1,7 +1,7 @@
 import { CAMPOS, medidasPadrao, validarMedidas, completarMedidas, sugerirTamanho } from './medidas.mjs';
 import { FOTOS, VISTAS, promptAvatar, promptProva } from './prompts.mjs';
 import { PECAS, formatarPreco, camadaDa } from './catalogo.mjs';
-import { MODELOS, MARCAS, lookPronto } from './midia.mjs';
+import { MODELOS, MARCAS, LOOKS, lookPronto, lookSugerido } from './midia.mjs';
 import { prepararFoto, baixar, urlParaDataUrl } from './fotos.mjs';
 import { criarGiro } from './giro.mjs';
 
@@ -67,6 +67,8 @@ function cenaAtual() {
   if (avatar.demo) {
     const pronto = lookPronto(pecas.map((p) => p.id), estado.modelagem);
     if (pronto) return { nome: pronto.nome, vistas: pronto.vistas, tipo: 'pronto' };
+    const sugerido = lookSugerido(pecas.map((p) => p.id), estado.modelagem);
+    if (sugerido) return { nome: sugerido.nome, vistas: sugerido.vistas, tipo: 'sugestao', look: sugerido };
   }
   return { ...avatar, tipo: 'sem-prova' };
 }
@@ -76,7 +78,12 @@ function atualizarPalco() {
   estado.cena = cena;
   giro.definir(cena.vistas, true);
   const aviso = $('#aviso-prova');
-  if (cena.tipo === 'sem-prova') {
+  if (cena.tipo === 'sugestao') {
+    const faltam = cena.look.pecas.filter((id) => !pecasDoLook().some((p) => p.id === id)).map((id) => PECAS.find((p) => p.id === id).nome);
+    aviso.hidden = false;
+    aviso.innerHTML = `Vestindo com ${faltam.join(' e ')} para completar o look. <button type="button" class="aviso__acao">Usar este look</button>`;
+    $('button', aviso).addEventListener('click', () => usarLook(cena.look));
+  } else if (cena.tipo === 'sem-prova') {
     aviso.hidden = false;
     aviso.textContent = !temAvatar() && estado.modelagem === 'masculino'
       ? 'As provas prontas estão na modelagem feminina. Para este corpo, gere a prova com o Nano Banana 3 ou no Google Flow.'
@@ -540,8 +547,28 @@ function alternarPeca(p) {
   $('#aviso-prova').dataset.fixo = '';
   $('#erro-prova').textContent = '';
   if (!$('#visor3d').hidden) modoPalco('realista');
-  atualizarProvador();
   atualizarPalco();
+  atualizarProvador();
+}
+
+function usarLook(look) {
+  estado.look = { externa: null, top: null, baixo: null, inteira: null };
+  for (const id of look.pecas) { const p = PECAS.find((x) => x.id === id); estado.look[camadaDa(p)] = p; }
+  if (!$('#visor3d').hidden) modoPalco('realista');
+  atualizarPalco();
+  atualizarProvador();
+}
+
+function montarLooksProntos() {
+  $('#looks-prontos').replaceChildren(...LOOKS.map((l) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.id = l.id;
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = `<img src="${l.vistas[0].imagem}" alt="" loading="lazy"><span>${l.nome}</span>`;
+    b.addEventListener('click', () => usarLook(l));
+    return b;
+  }));
 }
 
 /** Peças do look, de dentro para fora: é a ordem em que são vestidas. */
@@ -572,9 +599,12 @@ function atualizarProvador() {
   }));
   const total = pecas.reduce((s, p) => s + (p.preco || 0), 0);
   if (pecas.length > 1 && total) look.insertAdjacentHTML('beforeend', `<div class="look__total"><span>Total do look</span><strong>${formatarPreco(total)}</strong></div>`);
+  const ativo = estado.cena?.tipo === 'pronto' ? estado.cena.nome : null;
+  $$('#looks-prontos button').forEach((b) => b.setAttribute('aria-pressed', String(LOOKS.find((l) => l.id === b.dataset.id).nome === ativo)));
   const botao = $('#provar-realista');
   const pronto = estado.cena?.tipo === 'pronto' || estado.cena?.tipo === 'prova';
-  botao.disabled = pecas.length === 0 || estado.gerando;
+  botao.disabled = pecas.length === 0 || estado.gerando || !estado.config;
+  if (!estado.config) { botao.textContent = 'Gerar provas novas precisa do servidor'; return; }
   botao.textContent = pronto
     ? 'Gerar de novo com o Nano Banana 3'
     : temAvatar() ? 'Provar no meu avatar' : 'Provar com o Nano Banana 3';
@@ -721,6 +751,7 @@ $('#botao-baixar').addEventListener('click', async () => {
 montarSlots();
 montarMedidas();
 montarCatalogo();
+montarLooksProntos();
 montarProgresso();
 atualizarSugestao();
 atualizarLegenda();

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { MODELOS, LOOKS, MARCAS, lookPronto } from '../web/midia.mjs';
+import { MODELOS, LOOKS, MARCAS, lookPronto, lookSugerido } from '../web/midia.mjs';
 import { PECAS, camadaDa } from '../web/catalogo.mjs';
 
 const arquivo = (src) => fileURLToPath(new URL(`../web/${src.replace('./', '')}`, import.meta.url));
@@ -42,4 +42,11 @@ test('marcas de medida ficam dentro da imagem e em ordem', () => {
     assert.deepEqual(ys, [...ys].sort((a, b) => a - b));
     for (const l of m.linhas) assert.ok(l.y > m.cabeca && l.y < m.pes && l.x0 < l.x1);
   }
+});
+
+test('sugere o look mais curto que contém as peças escolhidas', () => {
+  assert.equal(lookSugerido(['camisa-seda']).id, 'camisa-saia');
+  assert.equal(lookSugerido(['top-canelado']).id, 'regata-calca');
+  assert.equal(lookSugerido(['blazer-atelie']).id, 'blazer');
+  assert.equal(lookSugerido(['blazer-atelie', 'saia-plissada']), null);
 });

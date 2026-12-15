@@ -46,3 +46,11 @@ export function lookPronto(idsPecas, modelagem = 'feminino') {
   if (!chave) return null;
   return LOOKS.find((l) => l.modelagem === modelagem && [...l.pecas].sort().join('+') === chave) ?? null;
 }
+
+/** Look pronto que contém todas estas peças, com o menor número de peças a mais. */
+export function lookSugerido(idsPecas, modelagem = 'feminino') {
+  if (!idsPecas.length) return null;
+  return LOOKS
+    .filter((l) => l.modelagem === modelagem && idsPecas.every((id) => l.pecas.includes(id)))
+    .sort((a, b) => a.pecas.length - b.pecas.length)[0] ?? null;
+}
