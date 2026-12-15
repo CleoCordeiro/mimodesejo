@@ -1,0 +1,12 @@
+{
+  "name": "mimodesejo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Provador virtual mimodesejo: avatar a partir de fotos e medidas, corpo 3D e prova realista com Nano Banana.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node servidor.mjs",
+    "test": "node --test"
+  }
+}
