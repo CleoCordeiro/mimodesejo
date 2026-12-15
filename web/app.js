@@ -94,7 +94,13 @@ function carregarProvas() {
 }
 
 function aoMudarVista(vista, _i, extra) {
-  if (extra?.parouGiro) $('#botao-girar').setAttribute('aria-pressed', 'false');
+  if ($('#visor3d').hidden) {
+    // com uma foto só não há o que girar: o botão fica apagado em vez de não fazer nada
+    const botao = $('#botao-girar');
+    botao.disabled = giro.total < 2;
+    botao.title = giro.total < 2 ? 'Outros ângulos em breve' : 'Girar';
+    botao.setAttribute('aria-pressed', String(giro.girando));
+  }
   const selo = $('#selo-vista');
   selo.hidden = !vista;
   if (vista) selo.textContent = `${estado.cena?.nome ?? ''} · ${vista.rotulo}${giro.total > 1 ? '  ·  arraste para girar' : estado.cena?.tipo === 'pronto' ? '  ·  outros ângulos em breve' : ''}`;
@@ -125,6 +131,7 @@ function modoPalco(valor) {
   $$('input[name="vista-palco"]').forEach((r) => { r.checked = r.value === (tres ? '3d' : 'realista'); });
   $('#selo-vista').hidden = tres;
   $('#botao-girar').setAttribute('aria-pressed', String(tres ? true : giro.girando));
+  $('#botao-girar').disabled = !tres && giro.total < 2;
   if (tres) visor.girar(true);
   else $('#giro').focus({ preventScroll: true });
 }

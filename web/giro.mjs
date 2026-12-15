@@ -91,7 +91,8 @@ export function criarGiro(elemento, { aoMudar } = {}) {
       }
     }
     pintar(agora);
-    if (precisaAnimar()) pedirQuadro();
+    if (precisaAnimar()) quadroPedido = requestAnimationFrame(passo);
+    else ultimo = 0;
   }
 
   function precisaAnimar() {
@@ -101,7 +102,7 @@ export function criarGiro(elemento, { aoMudar } = {}) {
   }
 
   function pedirQuadro() {
-    if (!quadroPedido) { ultimo = 0; quadroPedido = requestAnimationFrame(passo); }
+    if (!quadroPedido) quadroPedido = requestAnimationFrame(passo);
   }
 
   function ir(i) {

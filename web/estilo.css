@@ -298,6 +298,7 @@ code { font-size: .92em; background: rgb(0 0 0 / .05); padding: 1px 5px; border-
 .palco__botoes { display: flex; gap: 2px; padding-right: 2px; }
 .icone { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #e9e1d7; transition: background .2s; }
 .icone:hover, .icone[aria-pressed="true"] { background: rgb(255 255 255 / .14); color: white; }
+.icone:disabled { opacity: .35; cursor: default; background: none; }
 .palco__legenda { position: absolute; left: 24px; top: 20px; font-size: 12px; letter-spacing: .06em; color: #7d7064; font-variant-numeric: tabular-nums; pointer-events: none; max-width: calc(100% - 48px); }
 .palco__selo { position: absolute; right: 20px; top: 16px; padding: 7px 12px; border-radius: 999px; background: var(--papel); font-size: 12px; color: var(--rose-escuro); box-shadow: 0 6px 16px -8px rgb(60 40 25 / .3); }
 .palco__carregando { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; background: rgb(236 228 218 / .72); backdrop-filter: blur(4px); z-index: 5; color: var(--cinza); font-size: 14px; }
