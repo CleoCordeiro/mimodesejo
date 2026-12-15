@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>mimodesejo · Provador virtual</title>
-  <meta name="description" content="Envie suas fotos, informe suas medidas e experimente cada peça no seu próprio corpo, em 3D e em imagens ultra-realistas.">
+  <meta name="description" content="Envie suas fotos, informe suas medidas e experimente cada peça numa versão realista de você, em quatro ângulos e em 3D.">
   <meta name="theme-color" content="#f6f1ea">
   <link rel="icon" href="./icone.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./estilo.css">
@@ -29,7 +29,7 @@
       <div class="abertura__texto">
         <p class="rotulo">Provador virtual</p>
         <h1>Vista o desejo<br><em>antes de vesti&#8209;lo.</em></h1>
-        <p class="abertura__desc">Envie suas fotos, informe suas medidas e experimente cada peça no seu próprio corpo, em 3D e em imagens ultra-realistas.</p>
+        <p class="abertura__desc">Envie suas fotos, informe suas medidas e experimente cada peça numa versão realista de você. Gire de frente, perfil e costas, e veja o caimento antes de comprar.</p>
         <div class="acoes">
           <a class="botao botao--escuro" href="#atelie">Criar meu avatar</a>
           <a class="botao botao--linha" href="#como">Como funciona</a>
@@ -37,7 +37,7 @@
       </div>
       <div class="abertura__arte" aria-hidden="true">
         <div class="arco">
-          <img src="./pecas/vestido-aurora.svg" alt="">
+          <img src="./midia/looks/vestido-tres-quartos.webp" alt="" fetchpriority="high">
         </div>
         <div class="selo selo--a"><span>Busto</span><strong>90 cm</strong></div>
         <div class="selo selo--b"><span>Tamanho sugerido</span><strong>M</strong></div>
@@ -49,9 +49,9 @@
       <h2 id="como-titulo" class="sr">Como funciona</h2>
       <ol>
         <li><span>01</span><h3>Fotos</h3><p>Frente, lateral e costas, com roupa justa e boa luz. Elas ficam no seu navegador.</p></li>
-        <li><span>02</span><h3>Medidas</h3><p>Altura, busto, cintura e quadril ajustam o corpo 3D na hora e definem o seu tamanho.</p></li>
-        <li><span>03</span><h3>Avatar</h3><p>A IA cria o seu gêmeo digital em quatro ângulos, fiel ao rosto e às proporções.</p></li>
-        <li><span>04</span><h3>Provador</h3><p>Escolha uma peça, gire o corpo em 3D e gere a prova em foto realista.</p></li>
+        <li><span>02</span><h3>Medidas</h3><p>Altura, busto, cintura e quadril ficam marcados no corpo e definem o seu tamanho em cada peça.</p></li>
+        <li><span>03</span><h3>Avatar</h3><p>O Nano Banana 3 cria o seu gêmeo digital em quatro ângulos, fiel ao rosto e às proporções. Dele sai o modelo 3D.</p></li>
+        <li><span>04</span><h3>Provador</h3><p>Escolha as peças e veja o look vestido de verdade, girando de todos os lados.</p></li>
       </ol>
     </section>
 
@@ -90,7 +90,7 @@
           <!-- 2. Medidas -->
           <section data-painel="medidas" role="tabpanel" hidden>
             <h2>Suas medidas</h2>
-            <p class="desc">O corpo ao lado muda enquanto você digita. Use uma fita métrica justa, sem apertar.</p>
+            <p class="desc">As medidas aparecem marcadas no corpo ao lado enquanto você digita. Use uma fita métrica justa, sem apertar.</p>
             <div class="segmentado" role="radiogroup" aria-label="Modelagem">
               <label><input type="radio" name="modelagem" value="feminino" checked><span>Modelagem feminina</span></label>
               <label><input type="radio" name="modelagem" value="masculino"><span>Modelagem masculina</span></label>
@@ -98,7 +98,7 @@
             <form id="form-medidas" class="medidas" novalidate></form>
             <label class="interruptor">
               <input type="checkbox" id="mostrar-linhas" checked>
-              <span>Mostrar linhas de busto, cintura e quadril</span>
+              <span>Mostrar as medidas no corpo</span>
             </label>
             <div class="sugestao" id="sugestao" aria-live="polite"></div>
             <div class="acoes acoes--fim">
@@ -110,7 +110,7 @@
           <!-- 3. Avatar -->
           <section data-painel="avatar" role="tabpanel" hidden>
             <h2>Seu avatar realista</h2>
-            <p class="desc">O gerador cria quatro vistas do seu gêmeo digital com base nas fotos e medidas. Depois é só girar.</p>
+            <p class="desc">O Nano Banana 3 cria quatro vistas do seu gêmeo digital com base nas fotos e medidas. Enquanto isso, o palco mostra a modelo de demonstração.</p>
             <fieldset class="modos">
               <legend class="sr">Como gerar</legend>
               <label class="modo">
@@ -127,7 +127,7 @@
 
             <div id="modo-automatico">
               <ol class="progresso" id="progresso"></ol>
-              <p class="aviso" id="aviso-simulado" hidden>Modo simulado: sem chave da Gemini API, as vistas usam as suas próprias fotos. Configure <code>GEMINI_API_KEY</code> para gerar com o Nano Banana 3.</p>
+              <p class="aviso" id="aviso-simulado" hidden>Modo simulado: sem chave da Gemini API, as vistas usam as suas próprias fotos. Configure <code>GEMINI_API_KEY</code> para gerar com o Nano Banana 3, ou use o modo manual no Google Flow.</p>
               <p class="erro" id="erro-avatar" role="alert"></p>
               <button class="botao botao--escuro botao--largo" id="gerar-avatar">Gerar avatar</button>
             </div>
@@ -151,6 +151,16 @@
               </ol>
             </div>
 
+            <div class="modelo3d" id="modelo3d">
+              <div>
+                <strong>Modelo 3D realista</strong>
+                <p id="modelo3d-desc">Transforma a vista de frente do avatar num modelo 3D texturizado, que gira livre no palco.</p>
+              </div>
+              <button class="botao botao--linha botao--pequeno" id="criar-3d" disabled>Criar modelo 3D</button>
+              <div class="barra" id="modelo3d-barra" hidden><span></span></div>
+              <p class="erro" id="erro-3d" role="alert"></p>
+            </div>
+
             <div class="acoes acoes--fim">
               <button class="botao botao--texto" data-ir="medidas">Voltar</button>
               <button class="botao botao--escuro" data-ir="provador">Ir para o provador</button>
@@ -160,7 +170,7 @@
           <!-- 4. Provador -->
           <section data-painel="provador" role="tabpanel" hidden>
             <h2>Provador</h2>
-            <p class="desc">Toque numa peça para vesti-la no corpo 3D. Combine uma parte de cima com uma de baixo.</p>
+            <p class="desc">Toque nas peças para montar o look. O blazer vai por cima do top ou da camisa.</p>
             <div class="catalogo" id="catalogo"></div>
             <details class="propria">
               <summary>Provar uma peça sua</summary>
@@ -202,14 +212,13 @@
         </div>
 
         <div class="palco" id="palco">
-          <div class="palco__3d" id="palco3d" aria-label="Corpo 3D. Arraste para girar, use a roda ou pinça para aproximar."></div>
-          <div class="palco__giro" id="giro" tabindex="0" aria-label="Avatar realista. Arraste ou use as setas para girar." hidden></div>
-          <div class="palco__sem3d" id="sem3d" hidden>Este navegador não exibe 3D. O avatar realista continua disponível.</div>
+          <div class="palco__giro" id="giro" tabindex="0" aria-label="Pessoa realista. Arraste ou use as setas para girar."></div>
+          <div class="palco__3d" id="visor3d" aria-label="Modelo 3D. Arraste para girar, use a roda ou pinça para aproximar." hidden></div>
           <div class="palco__carregando" id="carregando" hidden><span></span><p id="carregando-texto">Gerando…</p></div>
           <div class="palco__barra">
             <div class="segmentado segmentado--escuro" role="radiogroup" aria-label="Visualização">
-              <label><input type="radio" name="vista-palco" value="3d" checked><span>3D</span></label>
-              <label><input type="radio" name="vista-palco" value="realista" disabled><span>Realista</span></label>
+              <label><input type="radio" name="vista-palco" value="realista" checked><span>Realista</span></label>
+              <label><input type="radio" name="vista-palco" value="3d" disabled><span>3D</span></label>
             </div>
             <div class="palco__botoes">
               <button class="icone" id="botao-girar" aria-pressed="false" title="Girar">
@@ -233,14 +242,14 @@
       <h2 id="priv-titulo">Privacidade em primeiro lugar</h2>
       <div class="privacidade__colunas">
         <p>Suas fotos e medidas ficam no seu navegador. O servidor do protótipo não grava imagens: ele apenas repassa o pedido ao gerador escolhido e devolve o resultado.</p>
-        <p>As medidas são guardadas neste aparelho para você não precisar digitar de novo. As fotos somem quando você fecha a página.</p>
+        <p>As medidas são guardadas neste aparelho para você não precisar digitar de novo. As fotos somem quando você fecha a página. O modelo 3D só é criado quando você pede.</p>
       </div>
     </section>
   </main>
 
   <footer class="rodape">
     <span class="marca marca--pequena">mimo<em>desejo</em></span>
-    <p>Protótipo de demonstração. Peças e preços ilustrativos.</p>
+    <p>Protótipo de demonstração. Modelos, peças e preços ilustrativos, gerados com o Nano Banana 3.</p>
   </footer>
 </body>
 </html>

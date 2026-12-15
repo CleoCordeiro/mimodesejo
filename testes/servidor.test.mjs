@@ -58,3 +58,41 @@ test('prova calcula o tamanho quando não vem informado', async () => {
   assert.equal(j.tamanho, 'GG');
   assert.equal(j.simulado, true);
 });
+
+test('modelo 3D desligado sem chave', async () => {
+  const c = await (await fetch(base + '/api/config')).json();
+  assert.equal(c.malha, null);
+  assert.equal((await post('/api/malha', { imagem: PNG })).status, 503);
+});
+
+test('modelo 3D: cria, consulta e entrega o GLB pelo servidor', async () => {
+  const malha = {
+    rotulo: 'Falsa',
+    async criar({ imagem }) { assert.equal(imagem, PNG); return { id: 'tarefa-1' }; },
+    async consultar(id) { return { id, status: 'pronto', progresso: 100, glb: 'https://assets.meshy.ai/m.glb' }; },
+    async baixar() { return Buffer.from('glTF'); },
+  };
+  const s = criarApp({ gerador: simulado, malha });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  const b = `http://127.0.0.1:${s.address().port}`;
+  try {
+    const criar = await fetch(b + '/api/malha', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ imagem: PNG }) });
+    assert.equal(criar.status, 202);
+    assert.deepEqual(await criar.json(), { id: 'tarefa-1' });
+    const t = await (await fetch(b + '/api/malha/tarefa-1')).json();
+    assert.equal(t.status, 'pronto');
+    assert.equal(t.glb, undefined);
+    assert.equal(t.arquivo, './api/malha/tarefa-1/arquivo');
+    const glb = await fetch(b + t.arquivo.slice(1));
+    assert.equal(glb.headers.get('content-type'), 'model/gltf-binary');
+    assert.equal(await glb.text(), 'glTF');
+    assert.equal((await fetch(b + '/api/malha/../x')).status, 404);
+    assert.equal((await fetch(b + '/api/malha', { method: 'POST', body: '{"imagem":"http://x"}' })).status, 400);
+  } finally { s.close(); }
+});
+
+test('entrega as imagens realistas', async () => {
+  const r = await fetch(base + '/midia/looks/vestido-frente.webp');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/webp');
+});

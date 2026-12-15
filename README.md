@@ -1,6 +1,6 @@
 # mimodesejo · provador virtual
 
-Site do provador virtual **mimodesejo**. A cliente envia fotos, informa as medidas e experimenta as peças no próprio corpo: em um **corpo 3D** que se ajusta às medidas na hora e em **fotos ultra-realistas** geradas pelo **Nano Banana 3** (modelo de imagem do Google).
+Site do provador virtual **mimodesejo**. A cliente envia fotos, informa as medidas e experimenta as peças numa **versão realista de si mesma**, em quatro ângulos (frente, três-quartos, perfil e costas), como no [vyra](https://github.com/99phx/vyra). As pessoas, as roupas e as provas são imagens geradas pelo **Nano Banana 3** (modelo de imagem do Google). A partir do avatar, o site também cria um **modelo 3D realista** (GLB texturizado) que gira livre no palco.
 
 É a primeira versão, só para a web, feita para validar a experiência. A estrutura já separa a interface, os dados e a geração para facilitar a passagem para um app depois.
 
@@ -13,7 +13,7 @@ npm start        # http://127.0.0.1:4180
 npm test         # medidas, prompts, geradores e servidor
 ```
 
-Sem chave, o site roda em **modo simulado**: todo o fluxo funciona, e as vistas "realistas" usam as próprias fotos enviadas.
+Sem chave, o site roda em **modo simulado**: o palco mostra a modelo de demonstração e os quatro looks já provados (gerados no Google Flow com o Nano Banana 3), e as vistas do avatar usam as próprias fotos enviadas.
 
 ### Ligar o Nano Banana 3
 
@@ -22,6 +22,14 @@ Sem chave, o site roda em **modo simulado**: todo o fluxo funciona, e as vistas 
 3. Rode `npm start` de novo. O terminal mostra `gerador: Nano Banana (gemini-nano-banana-3)`.
 
 A chave fica só no servidor. O navegador nunca a recebe.
+
+### Ligar o modelo 3D realista
+
+1. Crie uma chave na [Meshy](https://www.meshy.ai/api) (imagem para 3D, plano pago, cobra créditos por modelo).
+2. Preencha `MESHY_API_KEY` no `.env` e reinicie.
+3. Na etapa Avatar, toque em "Criar modelo 3D". A vista de frente vira um GLB texturizado em pose A, que o palco carrega com o GLTFLoader do Three.js (mesma técnica do vyra) e gira em 360°.
+
+O GLB passa pelo servidor (`/api/malha/:id/arquivo`), então o navegador não vê a URL assinada da Meshy.
 
 ### E o Google Flow?
 
@@ -37,9 +45,9 @@ Os dois caminhos usam os mesmos prompts (`web/prompts.mjs`), então o que funcio
 | Etapa | O que acontece |
 | --- | --- |
 | 1. Fotos | Frente (obrigatória), lateral, costas e rosto. As fotos são reduzidas no navegador e ficam só na memória da página. |
-| 2. Medidas | Altura, busto, cintura, quadril e mais cinco opcionais. O corpo 3D muda enquanto você digita, com linhas de medida, e o site sugere o tamanho (PP a XG). |
-| 3. Avatar | O gerador cria a vista de frente e, a partir dela, as outras três. No palco, arraste para girar entre as vistas. |
-| 4. Provador | Toque nas peças para vestir o corpo 3D (combine parte de cima e de baixo). "Provar em foto realista" veste o avatar com o Nano Banana, peça por peça. Dá para enviar a foto de uma peça própria. |
+| 2. Medidas | Altura, busto, cintura, quadril e mais cinco opcionais. As medidas aparecem marcadas sobre a pessoa realista enquanto você digita, e o site sugere o tamanho (PP a XG). |
+| 3. Avatar | O gerador cria a vista de frente e, a partir dela, as outras três. No palco, arraste para girar entre as vistas. "Criar modelo 3D" transforma a frente num GLB realista. |
+| 4. Provador | Toque nas peças para montar o look (o blazer vai por cima). Se a combinação já foi provada, o palco mostra a modelo vestida em quatro ângulos. Senão, "Provar com o Nano Banana 3" veste o avatar peça por peça, ou você faz a prova no Google Flow. Dá para enviar a foto de uma peça própria. |
 
 ## Onde editar
 
@@ -47,14 +55,16 @@ Os dois caminhos usam os mesmos prompts (`web/prompts.mjs`), então o que funcio
 | --- | --- |
 | Página e estilos | [web/index.html](web/index.html), [web/estilo.css](web/estilo.css) |
 | Fluxo da interface | [web/app.js](web/app.js) |
-| Corpo 3D e peças em 3D | [web/corpo3d.mjs](web/corpo3d.mjs) (Three.js) |
+| Pessoa realista em 4 ângulos | [web/giro.mjs](web/giro.mjs) |
+| Modelo 3D (GLB) | [web/visor3d.mjs](web/visor3d.mjs) (Three.js), [servidor/geracao/meshy.mjs](servidor/geracao/meshy.mjs) |
+| Imagens realistas e looks prontos | [web/midia.mjs](web/midia.mjs), [web/midia](web/midia), [docs/midia.md](docs/midia.md) |
 | Medidas e tabela de tamanhos | [web/medidas.mjs](web/medidas.mjs) |
 | Prompts do Nano Banana | [web/prompts.mjs](web/prompts.mjs) |
-| Catálogo de peças | [web/catalogo.mjs](web/catalogo.mjs), [web/pecas](web/pecas) |
+| Catálogo de peças | [web/catalogo.mjs](web/catalogo.mjs), [web/midia/pecas](web/midia/pecas) |
 | Servidor e API | [servidor.mjs](servidor.mjs) |
 | Geradores de imagem | [servidor/geracao](servidor/geracao) |
 
-Documentos: [pesquisa de mercado](docs/pesquisa-de-mercado.md).
+Documentos: [pesquisa de mercado](docs/pesquisa-de-mercado.md), [como as imagens foram geradas](docs/midia.md).
 
 ### Trocar ou adicionar um gerador
 
@@ -69,8 +79,9 @@ Registre o novo arquivo em `servidor/geracao/index.mjs` e escolha-o com `MIMO_GE
 
 ## Limites desta versão
 
-- O **corpo 3D é paramétrico**: um manequim que segue as medidas, não uma malha reconstruída das fotos. O realismo do rosto e da pele vem das imagens do Nano Banana. O próximo passo para um 3D fiel é plugar um serviço de foto para malha 3D (GLB) e carregar o resultado no mesmo palco.
-- As peças em 3D são formas simplificadas, para dar ideia de cor, comprimento e caimento.
+- A pessoa realista gira em **quatro ângulos fixos** (como as poses p0 a p3 do vyra). O giro livre em 360° vem do modelo 3D da Meshy, que precisa da chave.
+- As provas prontas existem para quatro combinações na modelo feminina. Outras combinações, a modelo masculina e o avatar da cliente passam pelo Nano Banana 3 (API ou Flow).
+- As marcas de medida sobre a pessoa são posicionadas pela modelagem, não medidas na foto da cliente.
 - Peças e preços são ilustrativos. Não há carrinho nem pagamento.
 - Sem banco de dados: medidas ficam no `localStorage`, e as fotos somem ao fechar a página.
 
@@ -78,7 +89,7 @@ Registre o novo arquivo em `servidor/geracao/index.mjs` e escolha-o com `MIMO_GE
 
 - A interface é HTML, CSS e módulos JavaScript sem build, prontos para virar PWA ou ir para um app com Capacitor.
 - `medidas.mjs`, `prompts.mjs` e `catalogo.mjs` não dependem do navegador e podem ser reaproveitados no app e no servidor.
-- A API (`/api/vista`, `/api/provar`) já é a mesma que um app chamaria.
+- A API (`/api/vista`, `/api/provar`, `/api/malha`) já é a mesma que um app chamaria.
 
 ## Privacidade
 

@@ -6,6 +6,7 @@
 
 import simulado from './simulado.mjs';
 import { criarNanoBanana } from './nanobanana.mjs';
+import { criarMeshy } from './meshy.mjs';
 
 export function escolherGerador(env = process.env, opcoes = {}) {
   const nome = (env.MIMO_GERADOR || (env.GEMINI_API_KEY ? 'nanobanana' : 'simulado')).toLowerCase();
@@ -22,4 +23,10 @@ export function escolherGerador(env = process.env, opcoes = {}) {
     });
   }
   return simulado;
+}
+
+/** Gerador do modelo 3D realista (GLB). Só liga com MESHY_API_KEY. */
+export function escolherMalha(env = process.env, opcoes = {}) {
+  if (!env.MESHY_API_KEY) return null;
+  return criarMeshy({ chave: env.MESHY_API_KEY, fetch: opcoes.fetch, poligonos: Number(env.MIMO_POLIGONOS) || 50000 });
 }

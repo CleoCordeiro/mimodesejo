@@ -1,23 +1,28 @@
 import { CAMPOS, medidasPadrao, validarMedidas, completarMedidas, sugerirTamanho } from './medidas.mjs';
 import { FOTOS, VISTAS, promptAvatar, promptProva } from './prompts.mjs';
-import { PECAS, formatarPreco } from './catalogo.mjs';
-import { prepararFoto, imagemParaPng, corMedia, baixar } from './fotos.mjs';
+import { PECAS, formatarPreco, camadaDa } from './catalogo.mjs';
+import { MODELOS, MARCAS, lookPronto } from './midia.mjs';
+import { prepararFoto, baixar, urlParaDataUrl } from './fotos.mjs';
 import { criarGiro } from './giro.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const CHAVE = 'mimodesejo:medidas:v1';
+const ROTULO_MEDIDA = { busto: 'Busto', cintura: 'Cintura', quadril: 'Quadril' };
 
 const estado = {
+  etapa: 'fotos',
   fotos: {},
   medidas: medidasPadrao(),
   modelagem: 'feminino',
-  vistas: {},
+  vistas: {},          // avatar gerado: { frente: dataURL, ... }
   simulado: false,
-  look: { top: null, baixo: null, inteira: null },
+  look: { externa: null, top: null, baixo: null, inteira: null },
+  provas: new Map(),   // provas geradas no avatar: chave das peças -> dataURL
   looks: [],
   config: null,
   gerando: false,
+  modelo3d: null,      // { nome, arquivo }
 };
 
 try {
@@ -26,53 +31,94 @@ try {
   if (salvo?.modelagem) estado.modelagem = salvo.modelagem;
 } catch { /* ignora dados antigos */ }
 
-/* ---------- Palco 3D ---------- */
-let palco = null;
-const giro = criarGiro($('#giro'), { aoMudar: atualizarSelo });
-
-async function iniciar3D() {
-  try {
-    const modulo = await import('./corpo3d.mjs');
-    if (!modulo.suportaWebGL()) throw new Error('sem WebGL');
-    palco = modulo.criarProvador3D($('#palco3d'));
-    palco.linhas($('#mostrar-linhas').checked);
-    palco.atualizar(medidasAtuais());
-    vestir3D();
-  } catch (e) {
-    console.warn('[mimodesejo] 3D indisponível:', e);
-    $('#sem3d').hidden = false;
-  }
-}
+/* ---------- Palco: pessoa realista em 4 ângulos ---------- */
+const giro = criarGiro($('#giro'), { aoMudar: aoMudarVista });
+let visor = null;
 
 function medidasAtuais() {
   const { medidas } = validarMedidas(estado.medidas);
   return completarMedidas({ ...medidas });
 }
 
-function vestir3D() {
-  if (!palco) return;
-  const { top, baixo, inteira } = estado.look;
-  const ordem = inteira ? [inteira] : [baixo, top];
-  palco.vestir(ordem.filter(Boolean).map((p) => ({ forma: p.forma, cor: p.cor })));
+function temAvatar() {
+  return Boolean(estado.vistas.frente);
+}
+
+function vistasDoAvatar() {
+  if (!temAvatar()) return { nome: MODELOS[estado.modelagem].nome, vistas: MODELOS[estado.modelagem].vistas, demo: true };
+  return {
+    nome: estado.simulado ? 'Seu avatar · prévia simulada' : 'Seu avatar',
+    vistas: VISTAS.filter((v) => estado.vistas[v.id]).map((v) => ({ ...v, imagem: estado.vistas[v.id] })),
+    demo: false,
+  };
+}
+
+function chaveDoLook(pecas = pecasDoLook()) {
+  return pecas.map((p) => p.id).sort().join('+');
+}
+
+/** O que o palco deve mostrar agora: avatar, prova pronta ou prova gerada. */
+function cenaAtual() {
+  const avatar = vistasDoAvatar();
+  const pecas = estado.etapa === 'provador' ? pecasDoLook() : [];
+  if (!pecas.length) return { ...avatar, tipo: 'avatar' };
+  const gerada = estado.provas.get(chaveDoLook(pecas));
+  if (gerada) return { nome: nomeDoLook(pecas), vistas: [{ id: 'frente', rotulo: 'Frente', imagem: gerada }], tipo: 'prova' };
+  if (avatar.demo) {
+    const pronto = lookPronto(pecas.map((p) => p.id), estado.modelagem);
+    if (pronto) return { nome: pronto.nome, vistas: pronto.vistas, tipo: 'pronto' };
+  }
+  return { ...avatar, tipo: 'sem-prova' };
+}
+
+function atualizarPalco() {
+  const cena = cenaAtual();
+  estado.cena = cena;
+  giro.definir(cena.vistas, true);
+  const aviso = $('#aviso-prova');
+  if (cena.tipo === 'sem-prova') {
+    aviso.hidden = false;
+    aviso.textContent = !temAvatar() && estado.modelagem === 'masculino'
+      ? 'As provas prontas estão na modelagem feminina. Para este corpo, gere a prova com o Nano Banana 3 ou no Google Flow.'
+      : 'Essa combinação ainda não tem prova pronta. Gere a prova com o Nano Banana 3 ou no Google Flow.';
+  } else if (aviso.dataset.fixo !== 'sim') aviso.hidden = true;
+  desenharMedidas();
+}
+
+function aoMudarVista(vista, _i, extra) {
+  if (extra?.parouGiro) $('#botao-girar').setAttribute('aria-pressed', 'false');
+  const selo = $('#selo-vista');
+  selo.hidden = !vista;
+  if (vista) selo.textContent = `${estado.cena?.nome ?? ''} · ${vista.rotulo}${giro.total > 1 ? '  ·  arraste para girar' : ''}`;
+  desenharMedidas();
+}
+
+/** Marca altura, busto, cintura e quadril sobre a vista de frente. */
+function desenharMedidas() {
+  const sobre = giro.sobre;
+  const ligar = estado.etapa === 'medidas' && $('#mostrar-linhas').checked && giro.atual?.id === 'frente' && estado.cena?.tipo === 'avatar';
+  if (!ligar) { sobre.replaceChildren(); return; }
+  const m = medidasAtuais();
+  const marcas = MARCAS[estado.modelagem];
+  const pct = (v) => `${(v * 100).toFixed(2)}%`;
+  sobre.innerHTML = `
+    <div class="medida-altura" style="top:${pct(marcas.cabeca)};height:${pct(marcas.pes - marcas.cabeca)}"><span>${m.altura} cm</span></div>
+    ${marcas.linhas.map((l) => `
+      <div class="medida-linha" style="top:${pct(l.y)};left:${pct(l.x0)};width:${pct(l.x1 - l.x0)}">
+        <span><small>${estado.modelagem === 'masculino' && l.id === 'busto' ? 'Tórax' : ROTULO_MEDIDA[l.id]}</small>${m[l.id]} cm</span>
+      </div>`).join('')}`;
 }
 
 function modoPalco(valor) {
-  const realista = valor === 'realista' && giro.total > 0;
-  $('#giro').hidden = !realista;
-  $('#palco3d').hidden = realista;
-  $('#botao-girar').hidden = realista;
-  palco?.pausar(realista);
-  $$('input[name="vista-palco"]').forEach((r) => { r.checked = r.value === (realista ? 'realista' : '3d'); });
-  atualizarSelo();
-  if (realista) $('#giro').focus({ preventScroll: true });
-}
-
-function atualizarSelo() {
-  const selo = $('#selo-vista');
-  const realista = !$('#giro').hidden;
-  const atual = giro.atual;
-  selo.hidden = !realista || !atual;
-  if (atual) selo.textContent = `${atual.rotulo}${estado.simulado && atual.id !== 'look' ? ' · prévia simulada' : ''}${giro.total > 1 ? '  ·  arraste para girar' : ''}`;
+  const tres = valor === '3d' && visor?.carregado;
+  $('#visor3d').hidden = !tres;
+  $('#giro').hidden = tres;
+  visor?.pausar(!tres);
+  $$('input[name="vista-palco"]').forEach((r) => { r.checked = r.value === (tres ? '3d' : 'realista'); });
+  $('#selo-vista').hidden = tres;
+  $('#botao-girar').setAttribute('aria-pressed', String(tres ? true : giro.girando));
+  if (tres) visor.girar(true);
+  else $('#giro').focus({ preventScroll: true });
 }
 
 function atualizarLegenda() {
@@ -95,8 +141,12 @@ function irPara(etapa, rolar = true) {
     b.setAttribute('aria-selected', String(b.dataset.etapa === etapa));
     b.classList.toggle('feita', ETAPAS.indexOf(b.dataset.etapa) < ETAPAS.indexOf(etapa));
   });
-  palco?.linhas(etapa === 'medidas' && $('#mostrar-linhas').checked);
+  estado.etapa = etapa;
+  if (etapa === 'medidas' && !$('#visor3d').hidden) modoPalco('realista');
+  atualizarPalco();
+  if (etapa === 'medidas') { giro.girar(false); $('#botao-girar').setAttribute('aria-pressed', 'false'); giro.irPara('frente'); }
   if (etapa === 'provador') atualizarProvador();
+  if (etapa === 'avatar') atualizarBotao3D();
   if (etapa === 'avatar') montarFlowVistas();
   if (rolar) {
     const atelie = $('#atelie');
@@ -183,7 +233,7 @@ function montarMedidas() {
   form.addEventListener('input', aoMudarMedidas);
   $$('input[name="modelagem"]').forEach((r) => {
     r.checked = r.value === estado.modelagem;
-    r.addEventListener('change', () => { estado.modelagem = r.value; salvarMedidas(); atualizarSugestao(); atualizarProvador(); });
+    r.addEventListener('change', () => { estado.modelagem = r.value; salvarMedidas(); atualizarSugestao(); atualizarPalco(); atualizarProvador(); });
   });
 }
 
@@ -197,7 +247,7 @@ function aoMudarMedidas() {
     $(`#m-${c.id}`).setAttribute('aria-invalid', String(Boolean($(`#e-${c.id}`).textContent)));
   }
   salvarMedidas();
-  palco?.atualizar(medidasAtuais());
+  desenharMedidas();
   atualizarLegenda();
   atualizarSugestao();
 }
@@ -215,7 +265,7 @@ function atualizarSugestao() {
   $('#sugestao').innerHTML = item('Partes de cima', 'top') + item('Partes de baixo', 'baixo') + item('Vestidos', 'inteira');
 }
 
-$('#mostrar-linhas').addEventListener('change', (e) => palco?.linhas(e.target.checked));
+$('#mostrar-linhas').addEventListener('change', desenharMedidas);
 
 $('#continuar-medidas').addEventListener('click', () => {
   const { valido, erros } = validarMedidas(estado.medidas);
@@ -242,6 +292,7 @@ async function carregarConfig() {
       desc.textContent = 'O servidor está em modo simulado, sem chave da Gemini API. Ótimo para testar o fluxo.';
       $('#gerar-avatar').textContent = 'Gerar prévia simulada';
     }
+    atualizarBotao3D();
   } catch {
     estado.config = null;
     desc.textContent = 'Servidor de geração indisponível nesta hospedagem. Use o modo manual no Google Flow.';
@@ -272,7 +323,7 @@ function montarProgresso() {
 
 function miniatura(id) {
   const img = Object.assign(new Image(), { src: estado.vistas[id], alt: `Vista ${id}` });
-  img.addEventListener('click', () => { modoPalco('realista'); giro.ir(VISTAS.filter((v) => estado.vistas[v.id]).findIndex((v) => v.id === id)); });
+  img.addEventListener('click', () => { modoPalco('realista'); giro.irPara(id); });
   return img;
 }
 
@@ -294,11 +345,10 @@ async function postar(url, corpo) {
 
 function publicarVistas() {
   const lista = VISTAS.filter((v) => estado.vistas[v.id]).map((v) => ({ ...v, imagem: estado.vistas[v.id] }));
-  giro.definir(lista);
-  const realista = $('input[name="vista-palco"][value="realista"]');
-  realista.disabled = lista.length === 0;
-  if (lista.length) modoPalco('realista');
+  if (lista.length && !$('#visor3d').hidden) modoPalco('realista');
+  atualizarPalco();
   atualizarProvador();
+  atualizarBotao3D();
 }
 
 $('#gerar-avatar').addEventListener('click', async () => {
@@ -308,7 +358,7 @@ $('#gerar-avatar').addEventListener('click', async () => {
   const { valido, medidas } = validarMedidas(estado.medidas);
   if (!valido) { erro.textContent = 'Revise as medidas antes de gerar.'; return; }
   if (estado.config?.gerador === 'simulado' && !estado.fotos.frente) {
-    erro.textContent = 'No modo simulado, envie a foto de frente para ver a prévia. O corpo 3D já está pronto ao lado.';
+    erro.textContent = 'No modo simulado, envie a foto de frente para ver a prévia. Enquanto isso, o palco mostra a modelo de demonstração.';
     return;
   }
   estado.gerando = true;
@@ -331,7 +381,7 @@ $('#gerar-avatar').addEventListener('click', async () => {
     await Promise.all(outras.map(async (v) => {
       try {
         const r = await postar('./api/vista', { ...base, vista: v.id, base: estado.simulado ? null : frente.imagem });
-        if (r.imagem) { estado.vistas[v.id] = r.imagem; marcarVista(v.id, 'pronta'); publicarVistas(); giro.ir(0); }
+        if (r.imagem) { estado.vistas[v.id] = r.imagem; marcarVista(v.id, 'pronta'); publicarVistas(); }
         else marcarVista(v.id, 'vazia');
       } catch (e) {
         marcarVista(v.id, 'erro');
@@ -399,6 +449,67 @@ function alertaSuave(alvo, texto) {
   setTimeout(() => { el.textContent = original; }, 1600);
 }
 
+/* ---------- Modelo 3D realista (GLB) ---------- */
+function atualizarBotao3D() {
+  const botao = $('#criar-3d');
+  const desc = $('#modelo3d-desc');
+  if (!estado.config?.malha) {
+    botao.disabled = true;
+    desc.textContent = 'Transforma a vista de frente do avatar num modelo 3D texturizado que gira livre no palco. Para ligar, configure MESHY_API_KEY no servidor.';
+    return;
+  }
+  botao.disabled = estado.gerando3d;
+  desc.textContent = `Transforma a vista de frente ${temAvatar() ? 'do seu avatar' : 'da modelo de demonstração'} num modelo 3D texturizado (${estado.config.malha}), que gira livre no palco. Leva de 1 a 3 minutos.`;
+}
+
+async function abrirVisor() {
+  if (visor) return visor;
+  const modulo = await import('./visor3d.mjs');
+  if (!modulo.suportaWebGL()) throw new Error('Este navegador não exibe 3D.');
+  visor = modulo.criarVisor3D($('#visor3d'));
+  return visor;
+}
+
+async function criarModelo3D(imagem, nome) {
+  const erro = $('#erro-3d');
+  const barra = $('#modelo3d-barra');
+  erro.textContent = '';
+  estado.gerando3d = true;
+  atualizarBotao3D();
+  barra.hidden = false;
+  const progresso = (v) => { $('span', barra).style.width = `${Math.max(4, v)}%`; };
+  progresso(0);
+  try {
+    const { id } = await postar('./api/malha', { imagem: await paraDataUrl(imagem) });
+    let tarefa;
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 4000));
+      const r = await fetch(`./api/malha/${encodeURIComponent(id)}`);
+      tarefa = await r.json();
+      if (!r.ok) throw new Error(tarefa.erro || `Erro ${r.status}`);
+      progresso(tarefa.progresso);
+      if (tarefa.status === 'erro') throw new Error(tarefa.erro || 'A Meshy não conseguiu criar o modelo.');
+      if (tarefa.status === 'pronto') break;
+    }
+    const v = await abrirVisor();
+    await v.carregar(tarefa.arquivo);
+    estado.modelo3d = { nome, arquivo: tarefa.arquivo };
+    $('input[name="vista-palco"][value="3d"]').disabled = false;
+    modoPalco('3d');
+  } catch (e) {
+    erro.textContent = e.message;
+  } finally {
+    estado.gerando3d = false;
+    barra.hidden = true;
+    atualizarBotao3D();
+  }
+}
+
+$('#criar-3d').addEventListener('click', () => {
+  const frente = vistasDoAvatar().vistas.find((v) => v.id === 'frente');
+  if (frente) criarModelo3D(frente.imagem, vistasDoAvatar().nome);
+});
+
 /* ---------- 4. Provador ---------- */
 function montarCatalogo() {
   $('#catalogo').replaceChildren(...PECAS.map((p) => {
@@ -408,7 +519,7 @@ function montarCatalogo() {
     b.dataset.id = p.id;
     b.setAttribute('aria-pressed', 'false');
     b.innerHTML = `
-      <div class="peca__img"><img src="${p.imagem}" alt=""></div>
+      <div class="peca__img"><img src="${p.imagem}" alt="" loading="lazy"></div>
       <span class="peca__nome">${p.nome}</span>
       <span class="peca__info"><span>${formatarPreco(p.preco)}</span><span class="peca__tam"></span></span>`;
     b.title = p.descricao;
@@ -419,20 +530,28 @@ function montarCatalogo() {
 
 function alternarPeca(p) {
   const look = estado.look;
-  if (look[p.tipo]?.id === p.id) look[p.tipo] = null;
+  const camada = camadaDa(p);
+  if (look[camada]?.id === p.id) look[camada] = null;
   else {
-    look[p.tipo] = p;
-    if (p.tipo === 'inteira') { look.top = null; look.baixo = null; }
-    else look.inteira = null;
+    look[camada] = p;
+    if (camada === 'inteira') { look.top = null; look.baixo = null; }
+    if (camada === 'top' || camada === 'baixo') look.inteira = null;
   }
-  vestir3D();
-  modoPalco('3d');
+  $('#aviso-prova').dataset.fixo = '';
+  $('#erro-prova').textContent = '';
+  if (!$('#visor3d').hidden) modoPalco('realista');
   atualizarProvador();
+  atualizarPalco();
 }
 
+/** Peças do look, de dentro para fora: é a ordem em que são vestidas. */
 function pecasDoLook() {
-  const { top, baixo, inteira } = estado.look;
-  return [inteira, top, baixo].filter(Boolean);
+  const { inteira, baixo, top, externa } = estado.look;
+  return [inteira, baixo, top, externa].filter(Boolean);
+}
+
+function nomeDoLook(pecas = pecasDoLook()) {
+  return pecas.map((p) => p.nome).join(' + ');
 }
 
 function atualizarProvador() {
@@ -447,19 +566,23 @@ function atualizarProvador() {
   look.replaceChildren(...pecas.map((p) => {
     const div = document.createElement('div');
     div.className = 'look__item';
-    div.innerHTML = `<img src="${p.dataUrl || p.imagem}" alt=""><span>${p.nome}<br><small>Tamanho ${sugerirTamanho(m, p.tipo, estado.modelagem).tamanho}</small></span><small>${p.preco ? formatarPreco(p.preco) : ''}</small><button type="button" aria-label="Tirar ${p.nome}">×</button>`;
+    div.innerHTML = `<img src="${p.imagem}" alt=""><span>${p.nome}<br><small>Tamanho ${sugerirTamanho(m, p.tipo, estado.modelagem).tamanho}</small></span><small>${p.preco ? formatarPreco(p.preco) : ''}</small><button type="button" aria-label="Tirar ${p.nome}">×</button>`;
     $('button', div).addEventListener('click', () => alternarPeca(p));
     return div;
   }));
   const total = pecas.reduce((s, p) => s + (p.preco || 0), 0);
   if (pecas.length > 1 && total) look.insertAdjacentHTML('beforeend', `<div class="look__total"><span>Total do look</span><strong>${formatarPreco(total)}</strong></div>`);
   const botao = $('#provar-realista');
+  const pronto = estado.cena?.tipo === 'pronto' || estado.cena?.tipo === 'prova';
   botao.disabled = pecas.length === 0 || estado.gerando;
-  botao.textContent = estado.vistas.frente ? 'Provar em foto realista' : 'Provar em foto realista (gere o avatar antes)';
+  botao.textContent = pronto
+    ? 'Gerar de novo com o Nano Banana 3'
+    : temAvatar() ? 'Provar no meu avatar' : 'Provar com o Nano Banana 3';
 }
 
-async function imagemDaPeca(p) {
-  return p.dataUrl || imagemParaPng(p.imagem);
+/** Converte qualquer imagem do site (webp, data URL) em data URL para enviar ao gerador. */
+async function paraDataUrl(src) {
+  return src.startsWith('data:') ? src : urlParaDataUrl(src);
 }
 
 function adicionarLook(imagem, nome) {
@@ -476,47 +599,42 @@ function adicionarLook(imagem, nome) {
 }
 
 function mostrarLook(l) {
-  giro.definir([{ id: 'look', rotulo: l.nome, imagem: l.imagem }]);
-  $('input[name="vista-palco"][value="realista"]').disabled = false;
   modoPalco('realista');
+  estado.cena = { nome: l.nome, tipo: 'prova' };
+  giro.definir([{ id: 'look', rotulo: 'Look salvo', imagem: l.imagem }]);
 }
 
 $('#provar-realista').addEventListener('click', async () => {
   const erro = $('#erro-prova');
+  const aviso = $('#aviso-prova');
   erro.textContent = '';
-  $('#aviso-prova').hidden = true;
   const pecas = pecasDoLook();
   if (!pecas.length) return;
-  if (!estado.vistas.frente) { erro.textContent = 'Gere o avatar na etapa 3 para provar em foto realista.'; return; }
   if (!estado.config) { erro.textContent = 'Servidor indisponível. Use “Fazer a prova no Google Flow”.'; return; }
   const { medidas } = validarMedidas(estado.medidas);
   estado.gerando = true;
   atualizarProvador();
-  let atual = estado.vistas.frente;
+  const frente = vistasDoAvatar().vistas.find((v) => v.id === 'frente');
   try {
+    let atual = await paraDataUrl(frente.imagem);
     for (const [i, p] of pecas.entries()) {
       carregando(`Vestindo ${p.nome}${pecas.length > 1 ? ` (${i + 1} de ${pecas.length})` : ''}…`);
       const r = await postar('./api/provar', {
         avatar: atual, medidas, modelagem: estado.modelagem,
         tamanho: sugerirTamanho(medidas, p.tipo, estado.modelagem).tamanho,
-        peca: { nome: p.nome, tecido: p.tecido, descricao: p.descricao, tipo: p.tipo, imagem: await imagemDaPeca(p) },
+        peca: { nome: p.nome, tecido: p.tecido, descricao: p.descricao, tipo: p.tipo, imagem: await paraDataUrl(p.imagem) },
       });
       if (!r.imagem) {
-        // modo simulado: registra o corpo 3D vestido
-        modoPalco('3d');
-        await new Promise((ok) => requestAnimationFrame(ok));
-        const captura = palco?.capturar();
-        if (captura) adicionarLook(captura, `${pecas.map((x) => x.nome).join(' + ')} · 3D`);
-        const aviso = $('#aviso-prova');
         aviso.hidden = false;
-        aviso.textContent = 'Modo simulado: a prova em foto realista precisa do Nano Banana. Guardamos a imagem do corpo 3D vestido em “Seus looks”.';
+        aviso.dataset.fixo = 'sim';
+        aviso.textContent = 'Modo simulado: para gerar a prova configure GEMINI_API_KEY (Nano Banana 3), ou faça a prova no Google Flow logo abaixo.';
         return;
       }
       atual = r.imagem;
     }
-    const l = { imagem: atual, nome: pecas.map((x) => x.nome).join(' + ') };
-    adicionarLook(l.imagem, l.nome);
-    mostrarLook(l);
+    estado.provas.set(chaveDoLook(pecas), atual);
+    adicionarLook(atual, nomeDoLook(pecas));
+    atualizarPalco();
   } catch (e) {
     erro.textContent = e.message;
   } finally {
@@ -532,60 +650,71 @@ $('#peca-propria').addEventListener('change', async (e) => {
   try {
     const { dataUrl } = await prepararFoto(arquivo, 1280);
     const forma = $('#peca-propria-forma').value;
-    const tipo = { vestido: 'inteira', calca: 'baixo', saia: 'baixo' }[forma] ?? 'top';
-    const peca = {
-      id: `propria-${Date.now()}`, nome: 'Sua peça', tipo, forma, cor: await corMedia(dataUrl),
-      preco: 0, dataUrl, imagem: dataUrl, descricao: 'Peça enviada pelo cliente.', tecido: '',
-    };
-    alternarPeca(peca);
+    alternarPeca(pecaPropria(dataUrl, forma));
   } catch (err) {
     $('#erro-prova').textContent = err.message;
   }
 });
+
+function pecaPropria(dataUrl, forma) {
+  const tipo = { vestido: 'inteira', calca: 'baixo', saia: 'baixo' }[forma] ?? 'top';
+  return {
+    id: `propria-${forma}`, nome: 'Sua peça', tipo, forma, camada: forma === 'blazer' ? 'externa' : tipo,
+    preco: 0, imagem: dataUrl, descricao: 'Peça enviada pelo cliente.', tecido: '',
+  };
+}
+
 $('#peca-propria-forma').addEventListener('change', (e) => {
   const atual = pecasDoLook().find((p) => p.id.startsWith('propria-'));
   if (!atual) return;
   alternarPeca(atual);
-  alternarPeca({ ...atual, forma: e.target.value, tipo: { vestido: 'inteira', calca: 'baixo', saia: 'baixo' }[e.target.value] ?? 'top' });
+  alternarPeca(pecaPropria(atual.imagem, e.target.value));
 });
 
 $('#baixar-prova-refs').addEventListener('click', async () => {
   const p = pecasDoLook()[0];
-  if (!estado.vistas.frente || !p) { $('#erro-prova').textContent = 'Gere o avatar e escolha uma peça primeiro.'; return; }
-  baixar(estado.vistas.frente, 'mimodesejo-avatar-frente.png');
-  baixar(await imagemDaPeca(p), `mimodesejo-peca-${p.id}.png`);
+  if (!p) { $('#erro-prova').textContent = 'Escolha uma peça primeiro.'; return; }
+  const frente = vistasDoAvatar().vistas.find((v) => v.id === 'frente');
+  baixar(await paraDataUrl(frente.imagem), 'mimodesejo-avatar-frente');
+  for (const peca of pecasDoLook()) baixar(await paraDataUrl(peca.imagem), `mimodesejo-peca-${peca.id}`);
 });
 $('#copiar-prompt-prova').addEventListener('click', (e) => {
-  const p = pecasDoLook()[0];
-  if (!p) { $('#erro-prova').textContent = 'Escolha uma peça primeiro.'; return; }
+  const pecas = pecasDoLook();
+  if (!pecas.length) { $('#erro-prova').textContent = 'Escolha uma peça primeiro.'; return; }
   const { medidas } = validarMedidas(estado.medidas);
-  copiar(promptProva({ peca: p, medidas, modelagem: estado.modelagem, tamanho: sugerirTamanho(medidas, p.tipo, estado.modelagem).tamanho }), e.currentTarget);
+  const texto = pecas.map((p) => promptProva({ peca: p, medidas, modelagem: estado.modelagem, tamanho: sugerirTamanho(medidas, p.tipo, estado.modelagem).tamanho })).join('\n\n');
+  copiar(texto, e.currentTarget);
 });
 $('#resultado-prova-flow').addEventListener('change', async (e) => {
   const arquivo = e.target.files[0];
   if (!arquivo) return;
   const { dataUrl } = await prepararFoto(arquivo, 2048);
-  const l = { imagem: dataUrl, nome: pecasDoLook().map((x) => x.nome).join(' + ') || 'Look do Flow' };
-  adicionarLook(l.imagem, l.nome);
-  mostrarLook(l);
+  const pecas = pecasDoLook();
+  if (pecas.length) estado.provas.set(chaveDoLook(pecas), dataUrl);
+  adicionarLook(dataUrl, nomeDoLook(pecas) || 'Look do Flow');
+  atualizarPalco();
 });
 
 /* ---------- Barra do palco ---------- */
 $$('input[name="vista-palco"]').forEach((r) => r.addEventListener('change', () => {
-  if (r.value === 'realista' && giro.atual?.id === 'look') publicarVistas();
+  if (r.value === 'realista') atualizarPalco();
   modoPalco(r.value);
 }));
 $('#botao-girar').addEventListener('click', (e) => {
-  const ligado = palco?.girar(e.currentTarget.getAttribute('aria-pressed') !== 'true');
-  e.currentTarget.setAttribute('aria-pressed', String(Boolean(ligado)));
+  const ligar = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  const ligado = !$('#visor3d').hidden ? visor.girar(ligar) : giro.girar(ligar);
+  e.currentTarget.setAttribute('aria-pressed', String(ligado));
 });
 $('#botao-frente').addEventListener('click', () => {
-  if (!$('#giro').hidden) giro.ir(0);
-  else { palco?.frente(); $('#botao-girar').setAttribute('aria-pressed', 'false'); }
+  if (!$('#visor3d').hidden) { visor.frente(); return; }
+  giro.girar(false);
+  $('#botao-girar').setAttribute('aria-pressed', 'false');
+  giro.irPara('frente');
 });
-$('#botao-baixar').addEventListener('click', () => {
-  if (!$('#giro').hidden && giro.atual) baixar(giro.atual.imagem, `mimodesejo-${giro.atual.id}.png`);
-  else if (palco) baixar(palco.capturar(), 'mimodesejo-corpo-3d.png');
+$('#botao-baixar').addEventListener('click', async () => {
+  if (!$('#visor3d').hidden) { baixar(visor.capturar(), 'mimodesejo-modelo-3d.png'); return; }
+  const atual = giro.atual;
+  if (atual) baixar(await paraDataUrl(atual.imagem), `mimodesejo-${atual.id}`);
 });
 
 /* ---------- Início ---------- */
@@ -595,11 +724,16 @@ montarCatalogo();
 montarProgresso();
 atualizarSugestao();
 atualizarLegenda();
+atualizarPalco();
 atualizarProvador();
 irPara('fotos', false);
 carregarConfig();
-iniciar3D();
 
-// atalho para testes e demonstração: ?etapa=medidas
-const etapaInicial = new URLSearchParams(location.search).get('etapa');
+// atalho para testes e demonstração: ?etapa=provador&pecas=vestido-aurora
+const parametros = new URLSearchParams(location.search);
+const etapaInicial = parametros.get('etapa');
+for (const id of (parametros.get('pecas') || '').split(',').filter(Boolean)) {
+  const p = PECAS.find((x) => x.id === id);
+  if (p) alternarPeca(p);
+}
 if (etapaInicial) irPara(etapaInicial);

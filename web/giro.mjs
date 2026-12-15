@@ -1,14 +1,23 @@
-// Visor de vistas realistas: arraste para girar entre frente, três-quartos, perfil e costas.
+// Visor da pessoa realista: arraste (ou use as setas) para girar entre frente, três-quartos,
+// perfil e costas. As imagens ficam num quadro 9:16 para que as marcas de medida caiam no corpo.
 
 export function criarGiro(elemento, { aoMudar } = {}) {
+  const quadro = Object.assign(document.createElement('div'), { className: 'giro__quadro' });
+  const fotos = Object.assign(document.createElement('div'), { className: 'giro__fotos' });
+  const sobre = Object.assign(document.createElement('div'), { className: 'giro__sobre' });
+  quadro.append(fotos, sobre);
+  elemento.append(quadro);
+
   let vistas = [];
   let indice = 0;
   let inicioX = null;
   let acumulado = 0;
-  const PASSO = 70;
+  let relogio = null;
+  const PASSO = 60;
 
   function desenhar() {
-    elemento.querySelectorAll('img').forEach((img, i) => img.classList.toggle('ativa', i === indice));
+    fotos.querySelectorAll('img').forEach((img, i) => img.classList.toggle('ativa', i === indice));
+    elemento.dataset.vista = vistas[indice]?.id ?? '';
     aoMudar?.(vistas[indice], indice);
   }
 
@@ -18,8 +27,16 @@ export function criarGiro(elemento, { aoMudar } = {}) {
     desenhar();
   }
 
+  function girar(ligar) {
+    clearInterval(relogio);
+    relogio = ligar && vistas.length > 1 ? setInterval(() => ir(indice + 1), 1100) : null;
+    return Boolean(relogio);
+  }
+
   elemento.addEventListener('pointerdown', (e) => {
     if (!vistas.length) return;
+    girar(false);
+    aoMudar?.(vistas[indice], indice, { parouGiro: true });
     inicioX = e.clientX; acumulado = 0;
     elemento.setPointerCapture(e.pointerId);
   });
@@ -41,20 +58,24 @@ export function criarGiro(elemento, { aoMudar } = {}) {
   });
 
   return {
-    definir(lista, manterIndice = false) {
+    /** Troca as vistas. Com manterAngulo, continua no mesmo ângulo (útil ao trocar de look). */
+    definir(lista, manterAngulo = false) {
+      const anterior = vistas[indice]?.id;
       vistas = lista.filter((v) => v.imagem);
-      if (!manterIndice) indice = 0;
-      indice = Math.min(indice, Math.max(vistas.length - 1, 0));
-      elemento.replaceChildren(...vistas.map((v) => Object.assign(new Image(), { src: v.imagem, alt: `Avatar realista: ${v.rotulo}`, draggable: false })));
+      const mesmo = manterAngulo ? vistas.findIndex((v) => v.id === anterior) : -1;
+      indice = mesmo >= 0 ? mesmo : 0;
+      fotos.replaceChildren(...vistas.map((v) => Object.assign(new Image(), {
+        src: v.imagem, alt: v.alt ?? `Vista ${v.rotulo.toLowerCase()}`, draggable: false, decoding: 'async',
+      })));
+      if (vistas.length < 2) girar(false);
       desenhar();
     },
-    mostrarImagem(imagem, rotulo) {
-      this.definir([{ id: 'unica', rotulo, imagem }]);
-    },
     ir,
-    proxima() { ir(indice + 1); },
-    anterior() { ir(indice - 1); },
+    irPara(id) { const i = vistas.findIndex((v) => v.id === id); if (i >= 0) ir(i); },
+    girar,
+    get girando() { return Boolean(relogio); },
     get total() { return vistas.length; },
     get atual() { return vistas[indice] ?? null; },
+    sobre,
   };
 }

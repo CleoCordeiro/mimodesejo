@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { escolherGerador } from './servidor/geracao/index.mjs';
+import { escolherGerador, escolherMalha } from './servidor/geracao/index.mjs';
 import { validarMedidas, sugerirTamanho } from './web/medidas.mjs';
 import { VISTAS, FOTOS } from './web/prompts.mjs';
 
@@ -15,7 +15,7 @@ const LIMITE_IMAGEM = 12 * 1024 * 1024;
 const TIPOS = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
-  '.webp': 'image/webp', '.json': 'application/json', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
+  '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.json': 'application/json', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
 };
 
 function enviarJson(res, status, dados) {
@@ -67,12 +67,13 @@ function lerMedidas(entrada) {
   return medidas;
 }
 
-export function criarApp({ gerador = escolherGerador() } = {}) {
+export function criarApp({ gerador = escolherGerador(), malha = escolherMalha() } = {}) {
   async function api(req, res, caminho) {
     if (req.method === 'GET' && caminho === '/api/config') {
       return enviarJson(res, 200, {
         gerador: gerador.nome, rotulo: gerador.rotulo, modelo: gerador.modelo,
         vistas: VISTAS.map(({ id, rotulo }) => ({ id, rotulo })),
+        malha: malha ? malha.rotulo : null,
       });
     }
     if (req.method === 'POST' && caminho === '/api/vista') {
@@ -102,7 +103,30 @@ export function criarApp({ gerador = escolherGerador() } = {}) {
       });
       return enviarJson(res, 200, { tamanho, ...r });
     }
+    if (caminho === '/api/malha' || caminho.startsWith('/api/malha/')) return rotaMalha(req, res, caminho);
     throw erro(404, 'Rota não encontrada.');
+  }
+
+  // Modelo 3D realista: imagem do avatar -> GLB texturizado (Meshy). O GLB passa pelo servidor
+  // para o navegador não depender de CORS nem ver a URL assinada.
+  async function rotaMalha(req, res, caminho) {
+    if (!malha) throw erro(503, 'Modelo 3D desligado: configure MESHY_API_KEY no arquivo .env.');
+    if (req.method === 'POST' && caminho === '/api/malha') {
+      const corpo = await lerCorpo(req);
+      if (!imagemValida(corpo.imagem)) throw erro(400, 'Envie a imagem do avatar (PNG, JPEG ou WebP).');
+      return enviarJson(res, 202, await malha.criar({ imagem: corpo.imagem, pessoa: true }));
+    }
+    const [, , , id, extra] = caminho.split('/');
+    if (req.method !== 'GET' || !/^[A-Za-z0-9-]{6,80}$/.test(id ?? '') || (extra && extra !== 'arquivo')) throw erro(404, 'Rota não encontrada.');
+    const tarefa = await malha.consultar(id);
+    if (!extra) {
+      const { glb, ...resto } = tarefa;
+      return enviarJson(res, 200, { ...resto, arquivo: tarefa.status === 'pronto' && glb ? `./api/malha/${id}/arquivo` : null });
+    }
+    if (tarefa.status !== 'pronto' || !tarefa.glb) throw erro(409, 'O modelo 3D ainda não está pronto.');
+    const r = await malha.baixar(tarefa.glb);
+    res.writeHead(200, { 'content-type': 'model/gltf-binary', 'cache-control': 'private, max-age=3600' });
+    res.end(r);
   }
 
   async function estatico(req, res, caminho) {
@@ -137,9 +161,10 @@ export function criarApp({ gerador = escolherGerador() } = {}) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try { process.loadEnvFile('.env'); } catch { /* .env é opcional */ }
   const gerador = escolherGerador();
+  const malha = escolherMalha();
   const porta = Number(process.env.PORT) || 4180;
   const host = process.env.HOST || '127.0.0.1';
-  criarApp({ gerador }).listen(porta, host, () => {
-    console.log(`mimodesejo em http://${host}:${porta}  ·  gerador: ${gerador.rotulo}${gerador.modelo ? ` (${gerador.modelo})` : ''}`);
+  criarApp({ gerador, malha }).listen(porta, host, () => {
+    console.log(`mimodesejo em http://${host}:${porta}  ·  gerador: ${gerador.rotulo}${gerador.modelo ? ` (${gerador.modelo})` : ''}  ·  3D: ${malha ? malha.rotulo : 'desligado'}`);
   });
 }

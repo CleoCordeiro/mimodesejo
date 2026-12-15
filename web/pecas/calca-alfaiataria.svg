@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" width="300" height="400">
-  <title>Calça Alfaiataria</title>
-  <path d="M100 38 H200 V60 H100 Z" fill="#94714f"/>
-  <path d="M100 60 H200 L222 372 H160 L150 150 L140 372 H78 Z" fill="#a7825f"/>
-  <g fill="none" stroke="#7d5f42" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round">
-    <path d="M122 76 L110 368"/><path d="M178 76 L190 368"/><path d="M150 60 L150 120"/>
-    <path d="M104 72 Q114 92 128 76"/><path d="M196 72 Q186 92 172 76"/>
-  </g>
-</svg>
