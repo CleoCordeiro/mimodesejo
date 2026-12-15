@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" width="300" height="400">
+  <title>Saia Plissada</title>
+  <path d="M104 48 H196 V68 H104 Z" fill="#5c222c"/>
+  <path d="M104 68 H196 L238 352 Q150 366 62 352 Z" fill="#6e2a35"/>
+  <g fill="none" stroke="#3f161d" stroke-opacity=".5" stroke-width="1.6">
+    <path d="M115 68 L80 354"/><path d="M126 68 L98 357"/><path d="M137 68 L116 359"/><path d="M148 68 L136 360"/>
+    <path d="M152 68 L164 360"/><path d="M163 68 L184 359"/><path d="M174 68 L202 357"/><path d="M185 68 L220 354"/>
+  </g>
+</svg>
