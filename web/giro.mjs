@@ -1,15 +1,18 @@
 // Visor da pessoa realista. Cada look tem até 4 fotos (frente, lado esquerdo, costas, lado direito).
 // O ângulo é contínuo: ao arrastar, as duas fotos vizinhas se misturam quadro a quadro, a 60 fps,
-// com um leve estreitamento no meio da virada. Ao soltar, o giro segue com a inércia e para na foto
+// como uma câmera passando em volta da pessoa: a foto que sai desliza e desfoca um pouco, a que
+// entra chega do outro lado. Ao soltar, o giro segue com a inércia e para na foto
 // mais próxima. Trocar de roupa mantém o ângulo e faz uma transição curta entre os looks.
 
 const SEGURAR = 0.9;   // segundos parado em cada ângulo no giro automático
-const VIRAR = 0.55;    // segundos de cada virada no giro automático
+const VIRAR = 0.85;    // segundos de cada virada no giro automático
 const TROCA = 0.22;    // segundos da transição entre um look e outro
 
 const suave = (t) => t * t * (3 - 2 * t);
-// A mistura entre duas fotos acontece só no meio da virada, para quase nunca aparecer foto dupla.
-const mistura = (f) => suave(Math.min(1, Math.max(0, (f - 0.3) / 0.4)));
+// Mistura longa e suave entre as duas fotos vizinhas; o desfoque no meio esconde a foto dupla.
+const mistura = (f) => suave(Math.min(1, Math.max(0, (f - 0.1) / 0.8)));
+const DESLIZE = 5;     // % da largura que a foto anda durante a virada
+const DESFOQUE = 3;    // px de desfoque no meio da virada
 
 export function criarGiro(elemento, { aoMudar } = {}) {
   const quadro = Object.assign(document.createElement('div'), { className: 'giro__quadro' });
@@ -42,13 +45,20 @@ export function criarGiro(elemento, { aoMudar } = {}) {
       const f = pos - base;
       const a = embrulhar(base);
       const b = embrulhar(base + 1);
-      const aperto = 1 - 0.05 * Math.sin(Math.PI * f);
+      const m = mistura(f);
+      const borrao = (DESFOQUE * Math.sin(Math.PI * f)).toFixed(2);
       camada.imgs.forEach((img, i) => {
         let o = 0;
-        if (i === a) o = total() > 1 ? 1 - mistura(f) : 1;
-        if (i === b && total() > 1) o = Math.max(o, mistura(f));
+        let x = 0;
+        if (total() < 2) o = i === a ? 1 : 0;
+        else if (i === a) { o = 1 - m; x = -DESLIZE * f; }
+        else if (i === b) { o = m; x = DESLIZE * (1 - f); }
+        // a de baixo fica opaca para o fundo não aparecer no meio da virada
+        if (total() > 1 && i === (m < 0.5 ? a : b)) { img.style.zIndex = '0'; o = 1; } else img.style.zIndex = '1';
         img.style.opacity = o.toFixed(3);
-        img.style.transform = o > 0 && total() > 1 ? `scaleX(${aperto.toFixed(4)})` : '';
+        const mexendo = total() > 1 && f > 0.001 && o > 0;
+        img.style.transform = mexendo ? `translateX(${x.toFixed(2)}%) scale(${(1 + 0.05 * Math.sin(Math.PI * f)).toFixed(4)})` : '';
+        img.style.filter = mexendo ? `blur(${borrao}px)` : '';
       });
     }
     saindo = saindo.filter((s) => {
