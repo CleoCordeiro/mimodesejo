@@ -92,7 +92,7 @@ test('modelo 3D: cria, consulta e entrega o GLB pelo servidor', async () => {
 });
 
 test('entrega as imagens realistas', async () => {
-  const r = await fetch(base + '/midia/looks/vestido-frente.webp');
+  const r = await fetch(base + '/midia/provas/vestido-frente.webp');
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'image/webp');
 });

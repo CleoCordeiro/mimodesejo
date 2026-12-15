@@ -1,5 +1,15 @@
-// Visor da pessoa realista: arraste (ou use as setas) para girar entre frente, três-quartos,
-// perfil e costas. As imagens ficam num quadro 9:16 para que as marcas de medida caiam no corpo.
+// Visor da pessoa realista. Cada look tem até 4 fotos (frente, lado esquerdo, costas, lado direito).
+// O ângulo é contínuo: ao arrastar, as duas fotos vizinhas se misturam quadro a quadro, a 60 fps,
+// com um leve estreitamento no meio da virada. Ao soltar, o giro segue com a inércia e para na foto
+// mais próxima. Trocar de roupa mantém o ângulo e faz uma transição curta entre os looks.
+
+const SEGURAR = 0.9;   // segundos parado em cada ângulo no giro automático
+const VIRAR = 0.55;    // segundos de cada virada no giro automático
+const TROCA = 0.22;    // segundos da transição entre um look e outro
+
+const suave = (t) => t * t * (3 - 2 * t);
+// A mistura entre duas fotos acontece só no meio da virada, para quase nunca aparecer foto dupla.
+const mistura = (f) => suave(Math.min(1, Math.max(0, (f - 0.3) / 0.4)));
 
 export function criarGiro(elemento, { aoMudar } = {}) {
   const quadro = Object.assign(document.createElement('div'), { className: 'giro__quadro' });
@@ -9,73 +19,184 @@ export function criarGiro(elemento, { aoMudar } = {}) {
   elemento.append(quadro);
 
   let vistas = [];
-  let indice = 0;
-  let inicioX = null;
-  let acumulado = 0;
-  let relogio = null;
-  const PASSO = 60;
+  let camada = null;        // { el, imgs } do look atual
+  let saindo = [];          // looks anteriores ainda sumindo: { el, inicio }
+  let pos = 0;              // ângulo contínuo, em fotos (0 = primeira)
+  let velocidade = 0;       // fotos por segundo, para a inércia
+  let alvo = null;          // foto onde o giro vai parar
+  let automatico = false;
+  let fase = 0;             // tempo dentro do ciclo do giro automático
+  let baseAuto = 0;         // foto de onde parte a virada atual do giro automático
+  let arrasto = null;       // { x, pos, t, ultimoX }
+  let indiceAvisado = -1;
+  let quadroPedido = 0;
+  let ultimo = 0;
 
-  function desenhar() {
-    fotos.querySelectorAll('img').forEach((img, i) => img.classList.toggle('ativa', i === indice));
-    elemento.dataset.vista = vistas[indice]?.id ?? '';
-    aoMudar?.(vistas[indice], indice);
+  const total = () => vistas.length;
+  const embrulhar = (i) => ((i % total()) + total()) % total();
+  const maisProxima = () => embrulhar(Math.round(pos));
+
+  function pintar(agora) {
+    if (camada && total()) {
+      const base = Math.floor(pos);
+      const f = pos - base;
+      const a = embrulhar(base);
+      const b = embrulhar(base + 1);
+      const aperto = 1 - 0.05 * Math.sin(Math.PI * f);
+      camada.imgs.forEach((img, i) => {
+        let o = 0;
+        if (i === a) o = total() > 1 ? 1 - mistura(f) : 1;
+        if (i === b && total() > 1) o = Math.max(o, mistura(f));
+        img.style.opacity = o.toFixed(3);
+        img.style.transform = o > 0 && total() > 1 ? `scaleX(${aperto.toFixed(4)})` : '';
+      });
+    }
+    saindo = saindo.filter((s) => {
+      const t = (agora - s.inicio) / (TROCA * 1000);
+      if (t >= 1) { s.el.remove(); return false; }
+      s.el.style.opacity = (1 - suave(t)).toFixed(3);
+      return true;
+    });
+    if (camada) {
+      const t = Math.min(1, (agora - camada.inicio) / (TROCA * 1000));
+      camada.el.style.opacity = suave(t).toFixed(3);
+    }
+    const i = maisProxima();
+    if (total() && i !== indiceAvisado) {
+      indiceAvisado = i;
+      elemento.dataset.vista = vistas[i].id;
+      aoMudar?.(vistas[i], i);
+    }
+  }
+
+  function passo(agora) {
+    quadroPedido = 0;
+    const dt = Math.min(0.05, (agora - (ultimo || agora)) / 1000);
+    ultimo = agora;
+    if (!arrasto && total() > 1) {
+      if (automatico) {
+        fase += dt;
+        if (fase >= SEGURAR + VIRAR) { fase -= SEGURAR + VIRAR; baseAuto += 1; }
+        pos = baseAuto + (fase > SEGURAR ? suave(Math.min(1, (fase - SEGURAR) / VIRAR)) : 0);
+      } else if (Math.abs(velocidade) > 0.05) {
+        pos += velocidade * dt;
+        velocidade *= Math.exp(-dt * 5);
+      } else if (alvo === null) {
+        alvo = Math.round(pos);
+      }
+      if (!automatico && Math.abs(velocidade) <= 0.05 && alvo !== null) {
+        const falta = alvo - pos;
+        pos = Math.abs(falta) < 0.002 ? alvo : pos + falta * (1 - Math.exp(-dt * 14));
+        if (pos === alvo) alvo = null;
+      }
+    }
+    pintar(agora);
+    if (precisaAnimar()) pedirQuadro();
+  }
+
+  function precisaAnimar() {
+    return automatico || arrasto || saindo.length || alvo !== null || Math.abs(velocidade) > 0.05
+      || (camada && performance.now() - camada.inicio < TROCA * 1000)
+      || (total() > 1 && Math.abs(pos - Math.round(pos)) > 0.001);
+  }
+
+  function pedirQuadro() {
+    if (!quadroPedido) { ultimo = 0; quadroPedido = requestAnimationFrame(passo); }
   }
 
   function ir(i) {
-    if (!vistas.length) return;
-    indice = (i + vistas.length) % vistas.length;
-    desenhar();
+    if (!total()) return;
+    automatico = false;
+    velocidade = 0;
+    const atual = Math.round(pos);
+    const destino = embrulhar(i);
+    // vai pelo caminho mais curto até a foto pedida
+    let delta = destino - embrulhar(atual);
+    if (delta > total() / 2) delta -= total();
+    if (delta < -total() / 2) delta += total();
+    alvo = atual + delta;
+    pedirQuadro();
   }
 
   function girar(ligar) {
-    clearInterval(relogio);
-    relogio = ligar && vistas.length > 1 ? setInterval(() => ir(indice + 1), 1100) : null;
-    return Boolean(relogio);
+    automatico = Boolean(ligar) && total() > 1;
+    if (automatico) { pos = Math.round(pos); baseAuto = pos; fase = 0; alvo = null; velocidade = 0; }
+    pedirQuadro();
+    return automatico;
   }
 
+  const largura = () => Math.max(160, quadro.getBoundingClientRect().width * 0.55);
+
   elemento.addEventListener('pointerdown', (e) => {
-    if (!vistas.length) return;
-    girar(false);
-    aoMudar?.(vistas[indice], indice, { parouGiro: true });
-    inicioX = e.clientX; acumulado = 0;
+    if (!total()) return;
+    const estava = automatico;
+    automatico = false;
+    if (estava) aoMudar?.(vistas[maisProxima()], maisProxima(), { parouGiro: true });
+    arrasto = { x: e.clientX, pos, t: performance.now(), ultimoX: e.clientX };
+    velocidade = 0;
+    alvo = null;
     elemento.setPointerCapture(e.pointerId);
+    pedirQuadro();
   });
   elemento.addEventListener('pointermove', (e) => {
-    if (inicioX === null) return;
-    const dx = e.clientX - inicioX;
-    if (Math.abs(dx - acumulado) >= PASSO) {
-      const passos = Math.trunc((dx - acumulado) / PASSO);
-      acumulado += passos * PASSO;
-      ir(indice - passos);
-    }
+    if (!arrasto || total() < 2) return;
+    const agora = performance.now();
+    pos = arrasto.pos - (e.clientX - arrasto.x) / largura();
+    const dt = Math.max(1, agora - arrasto.t) / 1000;
+    velocidade = -(e.clientX - arrasto.ultimoX) / largura() / dt;
+    arrasto.t = agora;
+    arrasto.ultimoX = e.clientX;
   });
-  const soltar = () => { inicioX = null; };
+  const soltar = () => {
+    if (!arrasto) return;
+    if (performance.now() - arrasto.t > 80) velocidade = 0;
+    velocidade = Math.max(-6, Math.min(6, velocidade));
+    arrasto = null;
+    pedirQuadro();
+  };
   elemento.addEventListener('pointerup', soltar);
   elemento.addEventListener('pointercancel', soltar);
   elemento.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowLeft') { ir(indice - 1); e.preventDefault(); }
-    if (e.key === 'ArrowRight') { ir(indice + 1); e.preventDefault(); }
+    if (e.key === 'ArrowLeft') { ir(Math.round(pos) - 1); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { ir(Math.round(pos) + 1); e.preventDefault(); }
   });
 
   return {
-    /** Troca as vistas. Com manterAngulo, continua no mesmo ângulo (útil ao trocar de look). */
+    /** Troca as fotos. Com manterAngulo, continua no mesmo ângulo (é o que acontece ao trocar de roupa). */
     definir(lista, manterAngulo = false) {
-      const anterior = vistas[indice]?.id;
-      vistas = lista.filter((v) => v.imagem);
+      const anterior = vistas[maisProxima()]?.id;
+      const novas = lista.filter((v) => v.imagem);
+      const iguais = novas.length === vistas.length && novas.every((v, i) => v.imagem === vistas[i].imagem);
+      if (iguais) return;
+      vistas = novas;
       const mesmo = manterAngulo ? vistas.findIndex((v) => v.id === anterior) : -1;
-      indice = mesmo >= 0 ? mesmo : 0;
-      fotos.replaceChildren(...vistas.map((v) => Object.assign(new Image(), {
+      pos = mesmo >= 0 ? mesmo : 0;
+      baseAuto = pos;
+      fase = 0;
+      alvo = null;
+      velocidade = 0;
+      if (total() < 2) automatico = false;
+      if (camada) saindo.push({ el: camada.el, inicio: performance.now() });
+      const el = Object.assign(document.createElement('div'), { className: 'giro__look' });
+      const imgs = vistas.map((v) => Object.assign(new Image(), {
         src: v.imagem, alt: v.alt ?? `Vista ${v.rotulo.toLowerCase()}`, draggable: false, decoding: 'async',
-      })));
-      if (vistas.length < 2) girar(false);
-      desenhar();
+      }));
+      el.append(...imgs);
+      el.style.opacity = camada ? '0' : '1';
+      camada = { el, imgs, inicio: camada ? performance.now() : -Infinity };
+      fotos.append(el);
+      indiceAvisado = -1;
+      pintar(performance.now());
+      pedirQuadro();
     },
     ir,
     irPara(id) { const i = vistas.findIndex((v) => v.id === id); if (i >= 0) ir(i); },
     girar,
-    get girando() { return Boolean(relogio); },
-    get total() { return vistas.length; },
-    get atual() { return vistas[indice] ?? null; },
+    get girando() { return automatico; },
+    get total() { return total(); },
+    get atual() { return vistas[maisProxima()] ?? null; },
+    /** Ângulo contínuo, para testes. */
+    get angulo() { return pos; },
     sobre,
   };
 }

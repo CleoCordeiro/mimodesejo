@@ -1,5 +1,5 @@
 // Imagens realistas geradas com o Nano Banana 3 no Google Flow (veja docs/midia.md).
-// Modelos de demonstração em 4 ângulos e provas prontas de 4 looks, no estilo do vyra:
+// Modelos de demonstração em 4 ângulos e provas prontas de cada combinação, no estilo do vyra:
 // a pessoa é sempre uma imagem realista e o giro troca de ângulo.
 
 import { VISTAS } from './prompts.mjs';
@@ -32,25 +32,58 @@ export const MARCAS = {
   },
 };
 
-// Provas prontas na modelo feminina. A combinação de peças precisa bater exatamente.
-export const LOOKS = [
-  { id: 'vestido', nome: 'Vestido Aurora', pecas: ['vestido-aurora'] },
-  { id: 'blazer', nome: 'Blazer, top e calça', pecas: ['blazer-atelie', 'top-canelado', 'calca-alfaiataria'] },
-  { id: 'camisa-saia', nome: 'Camisa e saia', pecas: ['camisa-seda', 'saia-plissada'] },
-  { id: 'regata-calca', nome: 'Top e calça', pecas: ['top-canelado', 'calca-alfaiataria'] },
-].map((l) => ({ ...l, modelagem: 'feminino', vistas: vistas(`looks/${l.id}`) }));
+// Provador tipo jogo: cada combinação de peças tem a sua prova pronta na modelo feminina,
+// em 4 fotos (frente, lado esquerdo, costas, lado direito). Clicar numa peça troca na hora.
+export const VISTAS_PROVA = [
+  { id: 'frente', rotulo: 'Frente' },
+  { id: 'lado-esq', rotulo: 'Lado esquerdo' },
+  { id: 'costas', rotulo: 'Costas' },
+  { id: 'lado-dir', rotulo: 'Lado direito' },
+];
 
-/** Devolve a prova pronta para estas peças, ou null. */
-export function lookPronto(idsPecas, modelagem = 'feminino') {
-  const chave = [...idsPecas].sort().join('+');
-  if (!chave) return null;
-  return LOOKS.find((l) => l.modelagem === modelagem && [...l.pecas].sort().join('+') === chave) ?? null;
+// Nome curto de cada peça no arquivo da prova, na ordem em que aparece no nome.
+export const APELIDO = {
+  'vestido-aurora': 'vestido',
+  'camisa-seda': 'camisa',
+  'top-canelado': 'top',
+  'calca-alfaiataria': 'calca',
+  'saia-plissada': 'saia',
+  'blazer-atelie': 'blazer',
+};
+const ORDEM = ['vestido', 'camisa', 'top', 'calca', 'saia', 'blazer'];
+
+const TODAS = VISTAS_PROVA.map((v) => v.id);
+// Combinações que já têm foto, e quais ângulos cada uma tem. 'base' é a modelo sem peças do catálogo.
+export const PROVAS = {
+  base: TODAS,
+  vestido: TODAS, 'vestido-blazer': TODAS,
+  camisa: ['frente'], top: ['frente'], calca: ['frente'], saia: ['frente'], blazer: ['frente'],
+  'camisa-calca': TODAS, 'camisa-saia': TODAS, 'top-calca': TODAS, 'top-saia': TODAS,
+  'camisa-blazer': TODAS, 'top-blazer': TODAS, 'calca-blazer': TODAS, 'saia-blazer': TODAS,
+  'camisa-calca-blazer': TODAS, 'camisa-saia-blazer': TODAS, 'top-calca-blazer': TODAS, 'top-saia-blazer': TODAS,
+};
+
+/** Nome do arquivo da combinação: 'base' sem peças, null se alguma peça não for do catálogo. */
+export function chaveDaProva(idsPecas) {
+  const apelidos = idsPecas.map((id) => APELIDO[id]);
+  if (apelidos.some((a) => !a)) return null;
+  if (!apelidos.length) return 'base';
+  return [...new Set(apelidos)].sort((a, b) => ORDEM.indexOf(a) - ORDEM.indexOf(b)).join('-');
 }
 
-/** Look pronto que contém todas estas peças, com o menor número de peças a mais. */
-export function lookSugerido(idsPecas, modelagem = 'feminino') {
-  if (!idsPecas.length) return null;
-  return LOOKS
-    .filter((l) => l.modelagem === modelagem && idsPecas.every((id) => l.pecas.includes(id)))
-    .sort((a, b) => a.pecas.length - b.pecas.length)[0] ?? null;
+/** Prova pronta para estas peças, com as fotos de cada ângulo, ou null. */
+export function provaPronta(idsPecas, modelagem = 'feminino') {
+  if (modelagem !== 'feminino') return null;
+  const id = chaveDaProva(idsPecas);
+  const vistas = id && PROVAS[id];
+  if (!vistas) return null;
+  return {
+    id,
+    vistas: VISTAS_PROVA.filter((v) => vistas.includes(v.id)).map((v) => ({ ...v, imagem: `./midia/provas/${id}-${v.id}.webp` })),
+  };
+}
+
+/** Todas as fotos de prova, para carregar antes e trocar de roupa sem espera. */
+export function todasAsProvas() {
+  return Object.entries(PROVAS).flatMap(([id, vistas]) => vistas.map((v) => `./midia/provas/${id}-${v}.webp`));
 }

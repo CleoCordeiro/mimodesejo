@@ -2,37 +2,53 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { MODELOS, LOOKS, MARCAS, lookPronto, lookSugerido } from '../web/midia.mjs';
+import { MODELOS, MARCAS, PROVAS, APELIDO, chaveDaProva, provaPronta, todasAsProvas } from '../web/midia.mjs';
 import { PECAS, camadaDa } from '../web/catalogo.mjs';
 
 const arquivo = (src) => fileURLToPath(new URL(`../web/${src.replace('./', '')}`, import.meta.url));
 
 test('todas as imagens realistas existem', () => {
   const todas = [
-    ...Object.values(MODELOS).flatMap((m) => m.vistas),
-    ...LOOKS.flatMap((l) => l.vistas),
-    ...PECAS,
-  ].map((x) => x.imagem);
-  assert.equal(todas.length, 8 + 16 + 6);
+    ...Object.values(MODELOS).flatMap((m) => m.vistas).map((x) => x.imagem),
+    ...PECAS.map((p) => p.imagem),
+    ...todasAsProvas(),
+  ];
   for (const src of todas) assert.ok(existsSync(arquivo(src)), `falta ${src}`);
 });
 
-test('acha a prova pronta pela combinação de peças, em qualquer ordem', () => {
-  assert.equal(lookPronto(['vestido-aurora']).id, 'vestido');
-  assert.equal(lookPronto(['calca-alfaiataria', 'top-canelado']).id, 'regata-calca');
-  assert.equal(lookPronto(['top-canelado', 'blazer-atelie', 'calca-alfaiataria']).id, 'blazer');
-  assert.equal(lookPronto(['saia-plissada', 'camisa-seda']).id, 'camisa-saia');
-  assert.equal(lookPronto(['blazer-atelie', 'saia-plissada']), null);
-  assert.equal(lookPronto([]), null);
-  assert.equal(lookPronto(['vestido-aurora'], 'masculino'), null);
+/** Todos os looks que o provador deixa montar: o que alternarPeca permite. */
+function combinacoesPossiveis() {
+  const por = (c) => PECAS.filter((p) => camadaDa(p) === c).map((p) => p.id);
+  const looks = [];
+  for (const externa of [null, ...por('externa')]) {
+    for (const top of [null, ...por('top')]) for (const baixo of [null, ...por('baixo')]) looks.push([top, baixo, externa]);
+    for (const inteira of por('inteira')) looks.push([inteira, externa]);
+  }
+  return looks.map((l) => l.filter(Boolean));
+}
+
+test('qualquer combinação de peças do catálogo tem prova pronta, com a frente', () => {
+  const looks = combinacoesPossiveis();
+  assert.equal(looks.length, 20); // 19 combinações e a modelo sem peças
+  for (const ids of looks) {
+    const prova = provaPronta(ids);
+    assert.ok(prova, `sem prova para ${ids.join(' + ') || 'nenhuma peça'}`);
+    assert.equal(prova.vistas[0].id, 'frente');
+  }
+  assert.equal(new Set(looks.map(chaveDaProva)).size, Object.keys(PROVAS).length);
 });
 
-test('peças de cada look existem no catálogo e cabem juntas', () => {
-  for (const l of LOOKS) {
-    const camadas = l.pecas.map((id) => camadaDa(PECAS.find((p) => p.id === id)));
-    assert.equal(new Set(camadas).size, camadas.length, `camadas repetidas em ${l.id}`);
-  }
-  assert.equal(camadaDa(PECAS.find((p) => p.id === 'blazer-atelie')), 'externa');
+test('a ordem das peças não muda a prova', () => {
+  assert.equal(provaPronta(['blazer-atelie', 'saia-plissada', 'top-canelado']).id, 'top-saia-blazer');
+  assert.equal(provaPronta(['top-canelado', 'saia-plissada', 'blazer-atelie']).id, 'top-saia-blazer');
+  assert.equal(provaPronta([]).id, 'base');
+  assert.deepEqual(provaPronta(['vestido-aurora']).vistas.map((v) => v.id), ['frente', 'lado-esq', 'costas', 'lado-dir']);
+});
+
+test('peça de fora do catálogo ou modelagem masculina não têm prova pronta', () => {
+  assert.equal(provaPronta(['propria-vestido']), null);
+  assert.equal(provaPronta(['vestido-aurora'], 'masculino'), null);
+  assert.equal(Object.keys(APELIDO).length, PECAS.length);
 });
 
 test('marcas de medida ficam dentro da imagem e em ordem', () => {
@@ -42,11 +58,4 @@ test('marcas de medida ficam dentro da imagem e em ordem', () => {
     assert.deepEqual(ys, [...ys].sort((a, b) => a - b));
     for (const l of m.linhas) assert.ok(l.y > m.cabeca && l.y < m.pes && l.x0 < l.x1);
   }
-});
-
-test('sugere o look mais curto que contém as peças escolhidas', () => {
-  assert.equal(lookSugerido(['camisa-seda']).id, 'camisa-saia');
-  assert.equal(lookSugerido(['top-canelado']).id, 'regata-calca');
-  assert.equal(lookSugerido(['blazer-atelie']).id, 'blazer');
-  assert.equal(lookSugerido(['blazer-atelie', 'saia-plissada']), null);
 });
