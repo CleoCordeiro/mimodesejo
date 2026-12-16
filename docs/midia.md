@@ -24,3 +24,7 @@ As 5 peças sozinhas (`camisa`, `top`, `calca`, `saia`, `blazer`) por enquanto s
 5. Baixe em "2K Tamanho original", converta para WebP em 900 × 1600 e registre os ângulos em `PROVAS` (`web/midia.mjs`). O teste `testes/midia.test.mjs` confere se todos os arquivos existem.
 
 As pessoas são fictícias, criadas pela IA. Não use fotos de pessoas reais sem autorização por escrito.
+
+## Teste de 8 ângulos (saia + blazer)
+
+O look `saia-blazer` tem também as diagonais `frente-esq`, `costas-esq` (geradas no Flow) e `frente-dir`, `costas-dir` (espelhadas). Com 8 fotos a virada é de 45° e quase não aparece foto dupla. Para ligar em outro look, gere as duas diagonais e troque `TODAS` por `OITO` em `web/midia.mjs`.

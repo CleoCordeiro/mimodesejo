@@ -46,13 +46,15 @@ export function criarGiro(elemento, { aoMudar } = {}) {
       const a = embrulhar(base);
       const b = embrulhar(base + 1);
       const m = mistura(f);
-      const borrao = (DESFOQUE * Math.sin(Math.PI * f)).toFixed(2);
+      // com fotos mais próximas (8 ângulos) a virada é menor e precisa de menos deslize e desfoque
+      const perto = 4 / Math.max(4, total());
+      const borrao = (DESFOQUE * perto * Math.sin(Math.PI * f)).toFixed(2);
       camada.imgs.forEach((img, i) => {
         let o = 0;
         let x = 0;
         if (total() < 2) o = i === a ? 1 : 0;
-        else if (i === a) { o = 1 - m; x = -DESLIZE * f; }
-        else if (i === b) { o = m; x = DESLIZE * (1 - f); }
+        else if (i === a) { o = 1 - m; x = -DESLIZE * perto * f; }
+        else if (i === b) { o = m; x = DESLIZE * perto * (1 - f); }
         // a de baixo fica opaca para o fundo não aparecer no meio da virada
         if (total() > 1 && i === (m < 0.5 ? a : b)) { img.style.zIndex = '0'; o = 1; } else img.style.zIndex = '1';
         img.style.opacity = o.toFixed(3);
@@ -86,8 +88,10 @@ export function criarGiro(elemento, { aoMudar } = {}) {
     if (!arrasto && total() > 1) {
       if (automatico) {
         fase += dt;
-        if (fase >= SEGURAR + VIRAR) { fase -= SEGURAR + VIRAR; baseAuto += 1; }
-        pos = baseAuto + (fase > SEGURAR ? suave(Math.min(1, (fase - SEGURAR) / VIRAR)) : 0);
+        // cada virada é de 90°: com 8 fotos ela passa direto pela diagonal, sem parar nela
+        const salto = total() >= 8 ? total() / 4 : 1;
+        if (fase >= SEGURAR + VIRAR) { fase -= SEGURAR + VIRAR; baseAuto += salto; }
+        pos = baseAuto + salto * (fase > SEGURAR ? suave(Math.min(1, (fase - SEGURAR) / VIRAR)) : 0);
       } else if (Math.abs(velocidade) > 0.05) {
         pos += velocidade * dt;
         velocidade *= Math.exp(-dt * 5);
@@ -136,7 +140,8 @@ export function criarGiro(elemento, { aoMudar } = {}) {
     return automatico;
   }
 
-  const largura = () => Math.max(160, quadro.getBoundingClientRect().width * 0.55);
+  // largura do arrasto para andar uma foto: com mais fotos, cada uma fica mais perto da outra
+  const largura = () => Math.max(80, quadro.getBoundingClientRect().width * 0.55 * 4 / Math.max(4, total()));
 
   elemento.addEventListener('pointerdown', (e) => {
     if (!total()) return;

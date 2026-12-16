@@ -34,11 +34,16 @@ export const MARCAS = {
 
 // Provador tipo jogo: cada combinação de peças tem a sua prova pronta na modelo feminina,
 // em 4 fotos (frente, lado esquerdo, costas, lado direito). Clicar numa peça troca na hora.
+// Na ordem do giro. Os 3/4 (diagonais) deixam a virada com 45° em vez de 90°; por enquanto só alguns looks têm.
 export const VISTAS_PROVA = [
   { id: 'frente', rotulo: 'Frente' },
+  { id: 'frente-esq', rotulo: 'Três-quartos esquerdo', diagonal: true },
   { id: 'lado-esq', rotulo: 'Lado esquerdo' },
+  { id: 'costas-esq', rotulo: 'Costas, esquerdo', diagonal: true },
   { id: 'costas', rotulo: 'Costas' },
+  { id: 'costas-dir', rotulo: 'Costas, direito', diagonal: true },
   { id: 'lado-dir', rotulo: 'Lado direito' },
+  { id: 'frente-dir', rotulo: 'Três-quartos direito', diagonal: true },
 ];
 
 // Nome curto de cada peça no arquivo da prova, na ordem em que aparece no nome.
@@ -52,14 +57,15 @@ export const APELIDO = {
 };
 const ORDEM = ['vestido', 'camisa', 'top', 'calca', 'saia', 'blazer'];
 
-const TODAS = VISTAS_PROVA.map((v) => v.id);
+const TODAS = VISTAS_PROVA.filter((v) => !v.diagonal).map((v) => v.id);
+const OITO = VISTAS_PROVA.map((v) => v.id);
 // Combinações que já têm foto, e quais ângulos cada uma tem. 'base' é a modelo sem peças do catálogo.
 export const PROVAS = {
   base: TODAS,
   vestido: TODAS, 'vestido-blazer': TODAS,
   camisa: ['frente'], top: ['frente'], calca: ['frente'], saia: ['frente'], blazer: ['frente'],
   'camisa-calca': TODAS, 'camisa-saia': TODAS, 'top-calca': TODAS, 'top-saia': TODAS,
-  'camisa-blazer': TODAS, 'top-blazer': TODAS, 'calca-blazer': TODAS, 'saia-blazer': TODAS,
+  'camisa-blazer': TODAS, 'top-blazer': TODAS, 'calca-blazer': TODAS, 'saia-blazer': OITO,
   'camisa-calca-blazer': TODAS, 'camisa-saia-blazer': TODAS, 'top-calca-blazer': TODAS, 'top-saia-blazer': TODAS,
 };
 
